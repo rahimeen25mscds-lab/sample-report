@@ -84,13 +84,13 @@ const ENVIRONMENT = {
     { x: 175, y: 495, r: 20, type: "pillar_broken" },
     { x: 785, y: 495, r: 20, type: "pillar" },
   ],
-  // Recognizable named landmarks
+  // Recognizable named landmarks with unique visual appearances and positions
   landmarks: [
-    { id: "obelisk", name: "Sun Obelisk", x: CANVAS_WIDTH / 2, y: CANVAS_HEIGHT / 2 + 10 },
-    { id: "arch_nw", name: "Mossy Arch", x: 210, y: 185 },
-    { id: "shrine_ne", name: "East Shrine", x: 750, y: 185 },
-    { id: "well_sw", name: "Sunken Well", x: 195, y: 470 },
-    { id: "brazier_se", name: "Ember Tower", x: 765, y: 470 },
+    { id: "monument", name: "Sun Obelisk", category: "Monument", x: CANVAS_WIDTH / 2, y: CANVAS_HEIGHT / 2 + 10, r: 34, color: "#38bdf8" },
+    { id: "pillar", name: "Rune Pillar", category: "Stone Pillar", x: 210, y: 180, r: 22, color: "#a78bfa" },
+    { id: "statue", name: "Guardian Statue", category: "Ancient Statue", x: 750, y: 180, r: 24, color: "#facc15" },
+    { id: "fountain", name: "Crystal Fountain", category: "Fountain", x: 210, y: 475, r: 28, color: "#22d3ee" },
+    { id: "elder_tree", name: "Elder Tree", category: "Sacred Tree", x: 750, y: 475, r: 28, color: "#4ade80" },
   ],
   // Trees lining the outer boundary and groves
   trees: [
@@ -386,10 +386,10 @@ function render() {
   drawStonePathways();
   drawBoundaryWalls();
   drawDecorations();
-  drawSunkenWell();
   drawCentralPlaza();
   drawBraziers();
   drawObstacles();
+  drawLandmarkObjects();
   drawMarker();
   drawTrees();
   drawDustMotes();
@@ -711,18 +711,168 @@ function drawDustMotes() {
   ctx.restore();
 }
 
+function drawLandmarkObjects() {
+  const t = gameState.elapsedTime;
+  const pulse = 0.5 + 0.5 * Math.sin(t * 2.8);
+
+  for (const lm of ENVIRONMENT.landmarks) {
+    const hoverDist = Math.hypot(input.mouse.x - lm.x, input.mouse.y - lm.y);
+    const playerDist = Math.hypot(gameState.marker.x - lm.x, gameState.marker.y - lm.y);
+    const isHighlighted = hoverDist < 58 || playerDist < 72;
+
+    ctx.save();
+
+    // Subtle ground highlight ring when near or hovered
+    if (isHighlighted) {
+      ctx.strokeStyle = lm.color;
+      ctx.globalAlpha = 0.45 + 0.35 * pulse;
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(lm.x, lm.y, lm.r + 12 + pulse * 4, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.globalAlpha = 1;
+    }
+
+    if (lm.id === "pillar") {
+      // Unique Stone Pillar landmark (fluted ancient column with glowing rune band)
+      ctx.fillStyle = "rgba(0, 0, 0, 0.35)";
+      ctx.beginPath();
+      ctx.ellipse(lm.x + 6, lm.y + 10, 22, 12, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = "#64748b";
+      ctx.fillRect(lm.x - 16, lm.y - 44, 32, 52);
+      ctx.fillStyle = "#94a3b8";
+      ctx.fillRect(lm.x - 11, lm.y - 44, 6, 52);
+      ctx.fillRect(lm.x + 5, lm.y - 44, 6, 52);
+      // Glowing rune ring
+      ctx.fillStyle = lm.color;
+      ctx.globalAlpha = 0.65 + 0.35 * pulse;
+      ctx.fillRect(lm.x - 16, lm.y - 24, 32, 4);
+      ctx.globalAlpha = 1;
+      // Ornate capital top
+      ctx.fillStyle = "#cbd5e1";
+      ctx.fillRect(lm.x - 20, lm.y - 50, 40, 8);
+    } else if (lm.id === "statue") {
+      // Unique Ancient Statue landmark (golden-crowned guardian on stepped plinth)
+      ctx.fillStyle = "rgba(0, 0, 0, 0.35)";
+      ctx.beginPath();
+      ctx.ellipse(lm.x + 6, lm.y + 12, 24, 13, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Stepped pedestal
+      ctx.fillStyle = "#475569";
+      ctx.fillRect(lm.x - 22, lm.y - 8, 44, 18);
+      ctx.fillStyle = "#64748b";
+      ctx.fillRect(lm.x - 16, lm.y - 26, 32, 18);
+      // Cloaked shoulders
+      ctx.fillStyle = "#cbd5e1";
+      ctx.beginPath();
+      ctx.moveTo(lm.x - 16, lm.y - 24);
+      ctx.lineTo(lm.x + 16, lm.y - 24);
+      ctx.lineTo(lm.x + 10, lm.y - 40);
+      ctx.lineTo(lm.x - 10, lm.y - 40);
+      ctx.closePath();
+      ctx.fill();
+      // Head & golden crown
+      ctx.fillStyle = "#e2e8f0";
+      ctx.beginPath();
+      ctx.arc(lm.x, lm.y - 46, 9, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = lm.color;
+      ctx.beginPath();
+      ctx.moveTo(lm.x - 8, lm.y - 52);
+      ctx.lineTo(lm.x - 5, lm.y - 60);
+      ctx.lineTo(lm.x, lm.y - 54);
+      ctx.lineTo(lm.x + 5, lm.y - 60);
+      ctx.lineTo(lm.x + 8, lm.y - 52);
+      ctx.closePath();
+      ctx.fill();
+    } else if (lm.id === "fountain") {
+      // Unique Crystal Fountain landmark (tiered basin with animated ripples)
+      ctx.fillStyle = "rgba(0, 0, 0, 0.35)";
+      ctx.beginPath();
+      ctx.ellipse(lm.x + 5, lm.y + 8, 30, 18, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Outer stone basin
+      ctx.fillStyle = "#475569";
+      ctx.beginPath();
+      ctx.arc(lm.x, lm.y, 28, 0, Math.PI * 2);
+      ctx.fill();
+      // Water pool
+      ctx.fillStyle = "#0284c7";
+      ctx.beginPath();
+      ctx.arc(lm.x, lm.y, 22, 0, Math.PI * 2);
+      ctx.fill();
+      // Expanding ripple ring
+      const ripple = (t * 14) % 18;
+      ctx.strokeStyle = "rgba(186, 230, 253, 0.7)";
+      ctx.lineWidth = 1.8;
+      ctx.beginPath();
+      ctx.arc(lm.x, lm.y, 4 + ripple, 0, Math.PI * 2);
+      ctx.stroke();
+      // Central spout
+      ctx.fillStyle = "#cbd5e1";
+      ctx.beginPath();
+      ctx.arc(lm.x, lm.y, 6, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = lm.color;
+      ctx.beginPath();
+      ctx.arc(lm.x, lm.y - 3 - Math.abs(Math.sin(t * 6)) * 4, 3, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (lm.id === "elder_tree") {
+      // Unique Elder Tree landmark (massive ancient tree with glowing blossoms)
+      ctx.fillStyle = "rgba(0, 0, 0, 0.38)";
+      ctx.beginPath();
+      ctx.ellipse(lm.x + 6, lm.y + 12, 34, 18, 0, 0, Math.PI * 2);
+      ctx.fill();
+      // Gnarled trunk
+      ctx.fillStyle = "#78350f";
+      ctx.fillRect(lm.x - 10, lm.y - 24, 20, 32);
+      // Lush canopy layers
+      ctx.fillStyle = "#15803d";
+      ctx.beginPath();
+      ctx.arc(lm.x, lm.y - 28, 30, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = "#22c55e";
+      ctx.beginPath();
+      ctx.arc(lm.x - 12, lm.y - 34, 18, 0, Math.PI * 2);
+      ctx.arc(lm.x + 12, lm.y - 32, 16, 0, Math.PI * 2);
+      ctx.fill();
+      // Glowing spirit blossoms
+      ctx.fillStyle = lm.color;
+      ctx.globalAlpha = 0.6 + 0.4 * pulse;
+      const blossoms = [[-14, -36], [10, -40], [0, -24], [16, -26], [-8, -18]];
+      for (const [bx, by] of blossoms) {
+        ctx.beginPath();
+        ctx.arc(lm.x + bx, lm.y + by, 3.2, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.globalAlpha = 1;
+    }
+
+    ctx.restore();
+  }
+}
+
 function drawLandmarkLabels() {
   ctx.save();
   ctx.font = "600 12px system-ui, sans-serif";
   ctx.textAlign = "center";
   for (const lm of ENVIRONMENT.landmarks) {
-    const dist = Math.hypot(input.mouse.x - lm.x, input.mouse.y - lm.y);
-    if (dist < 64 || lm.id === "obelisk") {
-      ctx.fillStyle = "rgba(15, 23, 42, 0.75)";
-      const w = ctx.measureText(lm.name).width + 14;
-      ctx.fillRect(lm.x - w / 2, lm.y - 68, w, 20);
-      ctx.fillStyle = "#e0f2fe";
-      ctx.fillText(lm.name, lm.x, lm.y - 54);
+    const hoverDist = Math.hypot(input.mouse.x - lm.x, input.mouse.y - lm.y);
+    const playerDist = Math.hypot(gameState.marker.x - lm.x, gameState.marker.y - lm.y);
+    if (hoverDist < 68 || playerDist < 80 || lm.id === "monument") {
+      const label = `${lm.name} (${lm.category})`;
+      ctx.fillStyle = "rgba(15, 23, 42, 0.82)";
+      const w = ctx.measureText(label).width + 16;
+      ctx.fillRect(lm.x - w / 2, lm.y - 82, w, 21);
+      ctx.strokeStyle = lm.color;
+      ctx.lineWidth = 1;
+      ctx.strokeRect(lm.x - w / 2, lm.y - 82, w, 21);
+      ctx.fillStyle = "#f8fafc";
+      ctx.fillText(label, lm.x, lm.y - 67);
     }
   }
   ctx.restore();
