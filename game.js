@@ -29,6 +29,14 @@ const GAME_STATES = {
   GAME_OVER: "gameOver",
 };
 
+// Playable world boundary (inside the stone wall & forest border)
+const WORLD_BOUNDS = {
+  left: 64,
+  top: 76,
+  right: CANVAS_WIDTH - 64,
+  bottom: CANVAS_HEIGHT - 56,
+};
+
 const gameState = {
   phase: GAME_STATES.TITLE,
   score: 0,
@@ -42,12 +50,101 @@ const gameState = {
   playerSequence: [],
   marker: {
     x: CANVAS_WIDTH / 2,
-    y: CANVAS_HEIGHT / 2,
-    speed: 260,
-    radius: 10,
+    y: 440,
+    speed: 220,
+    radius: 11,
   },
   message: "",
 };
+
+// 3. Environment Definition (2D Adventure Ruins)
+const ENVIRONMENT = {
+  center: { x: CANVAS_WIDTH / 2, y: CANVAS_HEIGHT / 2 + 10 },
+  // Solid circular obstacles for boundary collision
+  obstacles: [
+    // Central Sun Dial Obelisk plinth
+    { x: CANVAS_WIDTH / 2, y: CANVAS_HEIGHT / 2 + 10, r: 34, type: "obelisk" },
+    // Courtyard statues
+    { x: 320, y: 245, r: 22, type: "statue" },
+    { x: 640, y: 245, r: 22, type: "statue" },
+    { x: 320, y: 425, r: 22, type: "statue" },
+    { x: 640, y: 425, r: 22, type: "statue" },
+    // Ancient ruin pillars
+    { x: 185, y: 175, r: 20, type: "pillar" },
+    { x: 240, y: 155, r: 16, type: "pillar_broken" },
+    { x: 775, y: 175, r: 20, type: "pillar" },
+    { x: 720, y: 155, r: 16, type: "pillar_broken" },
+    { x: 175, y: 495, r: 20, type: "pillar_broken" },
+    { x: 785, y: 495, r: 20, type: "pillar" },
+  ],
+  // Recognizable named landmarks
+  landmarks: [
+    { id: "obelisk", name: "Sun Obelisk", x: CANVAS_WIDTH / 2, y: CANVAS_HEIGHT / 2 + 10 },
+    { id: "arch_nw", name: "Mossy Arch", x: 210, y: 185 },
+    { id: "shrine_ne", name: "East Shrine", x: 750, y: 185 },
+    { id: "well_sw", name: "Sunken Well", x: 195, y: 470 },
+    { id: "brazier_se", name: "Ember Tower", x: 765, y: 470 },
+  ],
+  // Trees lining the outer boundary and groves
+  trees: [
+    { x: 32, y: 50, s: 1.05 }, { x: 110, y: 38, s: 0.9 }, { x: 205, y: 34, s: 1.1 },
+    { x: 340, y: 36, s: 0.95 }, { x: 620, y: 36, s: 0.95 }, { x: 755, y: 34, s: 1.1 },
+    { x: 855, y: 38, s: 0.9 }, { x: 928, y: 52, s: 1.05 },
+    { x: 28, y: 155, s: 1.0 }, { x: 26, y: 270, s: 1.15 }, { x: 28, y: 385, s: 1.0 },
+    { x: 28, y: 500, s: 1.1 }, { x: 34, y: 600, s: 1.0 },
+    { x: 932, y: 155, s: 1.0 }, { x: 934, y: 270, s: 1.15 }, { x: 932, y: 385, s: 1.0 },
+    { x: 932, y: 500, s: 1.1 }, { x: 926, y: 600, s: 1.0 },
+    { x: 120, y: 615, s: 0.95 }, { x: 265, y: 618, s: 1.05 },
+    { x: 695, y: 618, s: 1.05 }, { x: 840, y: 615, s: 0.95 },
+  ],
+  // Braziers with subtle warm glow
+  braziers: [
+    { x: 380, y: 295 },
+    { x: 580, y: 295 },
+    { x: 380, y: 365 },
+    { x: 580, y: 365 },
+  ],
+  // Deterministic decorative props (grass, flowers, pebbles)
+  decorations: [],
+  dustMotes: [],
+};
+
+// Seeded PRNG so decorations stay consistent every load
+function createSeededRandom(seed) {
+  let s = seed;
+  return () => {
+    s = (s * 1664525 + 1013904223) % 4294967296;
+    return s / 4294967296;
+  };
+}
+
+function initEnvironment() {
+  const rand = createSeededRandom(42019);
+  for (let i = 0; i < 95; i++) {
+    const x = WORLD_BOUNDS.left + 12 + rand() * (WORLD_BOUNDS.right - WORLD_BOUNDS.left - 24);
+    const y = WORLD_BOUNDS.top + 12 + rand() * (WORLD_BOUNDS.bottom - WORLD_BOUNDS.top - 24);
+    const typeRoll = rand();
+    const type = typeRoll < 0.5 ? "grass" : typeRoll < 0.78 ? "flower" : "pebble";
+    ENVIRONMENT.decorations.push({
+      x,
+      y,
+      type,
+      size: 2 + rand() * 3.5,
+      color: rand() < 0.5 ? "#fde047" : rand() < 0.75 ? "#f472b6" : "#e0f2fe",
+    });
+  }
+  for (let i = 0; i < 24; i++) {
+    ENVIRONMENT.dustMotes.push({
+      x: WORLD_BOUNDS.left + rand() * (WORLD_BOUNDS.right - WORLD_BOUNDS.left),
+      y: WORLD_BOUNDS.top + rand() * (WORLD_BOUNDS.bottom - WORLD_BOUNDS.top),
+      r: 1 + rand() * 1.8,
+      speed: 6 + rand() * 10,
+      phase: rand() * Math.PI * 2,
+    });
+  }
+}
+
+initEnvironment();
 
 // 3. Input State (Keyboard & Mouse)
 const input = {
@@ -121,8 +218,8 @@ function resetGame() {
   gameState.timer = 0;
   gameState.playerSequence = [];
   gameState.marker.x = CANVAS_WIDTH / 2;
-  gameState.marker.y = CANVAS_HEIGHT / 2;
-  gameState.message = "Memorize the landmarks!";
+  gameState.marker.y = 440;
+  gameState.message = "Explore the ancient ruins and memorize each landmark!";
 }
 
 function togglePause() {
@@ -193,25 +290,51 @@ function updateMarker(dt) {
   }
 
   const m = gameState.marker;
-  m.x = Math.max(m.radius, Math.min(CANVAS_WIDTH - m.radius, m.x + dx * m.speed * dt));
-  m.y = Math.max(m.radius, Math.min(CANVAS_HEIGHT - m.radius, m.y + dy * m.speed * dt));
+  const nextX = m.x + dx * m.speed * dt;
+  const nextY = m.y + dy * m.speed * dt;
+
+  // Enforce playable world boundaries (inside the stone ruin walls)
+  m.x = Math.max(WORLD_BOUNDS.left + m.radius, Math.min(WORLD_BOUNDS.right - m.radius, nextX));
+  m.y = Math.max(WORLD_BOUNDS.top + m.radius, Math.min(WORLD_BOUNDS.bottom - m.radius, nextY));
+
+  // Push out of solid obstacles (pillars, statues, central obelisk)
+  for (const obs of ENVIRONMENT.obstacles) {
+    const ox = m.x - obs.x;
+    const oy = m.y - obs.y;
+    const dist = Math.hypot(ox, oy);
+    const minDist = m.radius + obs.r;
+    if (dist > 0 && dist < minDist) {
+      const push = minDist - dist;
+      m.x += (ox / dist) * push;
+      m.y += (oy / dist) * push;
+    }
+  }
 }
 
 // 6. Render Logic
 function render() {
-  // Clear background
-  ctx.fillStyle = "#0b1120";
+  // Deep forest backdrop outside walls
+  ctx.fillStyle = "#16261d";
   ctx.fillRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
 
-  drawGrid();
+  drawMeadowGround();
+  drawStonePathways();
+  drawBoundaryWalls();
+  drawDecorations();
+  drawSunkenWell();
+  drawCentralPlaza();
+  drawBraziers();
+  drawObstacles();
+  drawMarker();
+  drawTrees();
+  drawDustMotes();
+  drawLandmarkLabels();
+  drawMouseIndicator();
 
   if (gameState.phase === GAME_STATES.TITLE) {
     drawTitleScreen();
   } else {
     drawHUD();
-    drawMarker();
-    drawMouseIndicator();
-
     if (gameState.phase === GAME_STATES.PAUSED) {
       drawOverlay("PAUSED", "Press P or Esc to resume");
     } else if (gameState.phase === GAME_STATES.GAME_OVER) {
@@ -220,35 +343,337 @@ function render() {
   }
 }
 
-function drawGrid() {
-  ctx.save();
-  ctx.strokeStyle = "rgba(148, 163, 184, 0.08)";
-  ctx.lineWidth = 1;
-  const step = 48;
+function drawMeadowGround() {
+  const { left, top, right, bottom } = WORLD_BOUNDS;
+  const grad = ctx.createRadialGradient(
+    ENVIRONMENT.center.x, ENVIRONMENT.center.y, 40,
+    ENVIRONMENT.center.x, ENVIRONMENT.center.y, 520
+  );
+  grad.addColorStop(0, "#3b593c");
+  grad.addColorStop(0.65, "#2b462e");
+  grad.addColorStop(1, "#1e3322");
+  ctx.fillStyle = grad;
+  ctx.fillRect(left, top, right - left, bottom - top);
+}
 
-  for (let x = step; x < CANVAS_WIDTH; x += step) {
+function drawStonePathways() {
+  const { x: cx, y: cy } = ENVIRONMENT.center;
+  ctx.save();
+
+  // Main cross paths (North-South & East-West)
+  ctx.fillStyle = "#64748b";
+  ctx.fillRect(cx - 28, WORLD_BOUNDS.top, 56, WORLD_BOUNDS.bottom - WORLD_BOUNDS.top);
+  ctx.fillRect(WORLD_BOUNDS.left, cy - 26, WORLD_BOUNDS.right - WORLD_BOUNDS.left, 52);
+
+  // Diagonal stone trails toward corner ruins
+  ctx.strokeStyle = "#6b7280";
+  ctx.lineWidth = 36;
+  ctx.lineCap = "round";
+  const targets = [
+    { x: 205, y: 185 },
+    { x: 755, y: 185 },
+    { x: 195, y: 475 },
+    { x: 765, y: 475 },
+  ];
+  for (const t of targets) {
     ctx.beginPath();
-    ctx.moveTo(x, 0);
-    ctx.lineTo(x, CANVAS_HEIGHT);
+    ctx.moveTo(cx, cy);
+    ctx.lineTo(t.x, t.y);
     ctx.stroke();
   }
-  for (let y = step; y < CANVAS_HEIGHT; y += step) {
+
+  // Cobblestone pavers overlay
+  ctx.fillStyle = "#94a3b8";
+  for (let y = WORLD_BOUNDS.top + 12; y < WORLD_BOUNDS.bottom - 10; y += 22) {
+    ctx.fillRect(cx - 20, y, 16, 12);
+    ctx.fillRect(cx + 4, y + 6, 16, 12);
+  }
+  for (let x = WORLD_BOUNDS.left + 12; x < WORLD_BOUNDS.right - 10; x += 24) {
+    ctx.fillRect(x, cy - 18, 16, 12);
+    ctx.fillRect(x + 8, cy + 4, 16, 12);
+  }
+
+  ctx.restore();
+}
+
+function drawBoundaryWalls() {
+  const { left, top, right, bottom } = WORLD_BOUNDS;
+  const t = 14;
+  ctx.save();
+
+  // Outer shadow
+  ctx.strokeStyle = "rgba(0, 0, 0, 0.45)";
+  ctx.lineWidth = t + 6;
+  ctx.strokeRect(left - t / 2, top - t / 2, right - left + t, bottom - top + t);
+
+  // Stone wall base
+  ctx.strokeStyle = "#475569";
+  ctx.lineWidth = t;
+  ctx.strokeRect(left - t / 2, top - t / 2, right - left + t, bottom - top + t);
+
+  // Weathered cap stones along the perimeter
+  ctx.strokeStyle = "#94a3b8";
+  ctx.lineWidth = 2;
+  ctx.setLineDash([28, 14]);
+  ctx.strokeRect(left - t / 2, top - t / 2, right - left + t, bottom - top + t);
+  ctx.setLineDash([]);
+
+  // Moss patches on wall corners
+  ctx.fillStyle = "#3f6212";
+  const corners = [
+    [left, top], [right, top], [left, bottom], [right, bottom],
+  ];
+  for (const [x, y] of corners) {
     ctx.beginPath();
-    ctx.moveTo(0, y);
-    ctx.lineTo(CANVAS_WIDTH, y);
-    ctx.stroke();
+    ctx.arc(x, y, 14, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  ctx.restore();
+}
+
+function drawDecorations() {
+  ctx.save();
+  for (const d of ENVIRONMENT.decorations) {
+    if (d.type === "grass") {
+      ctx.strokeStyle = "#4d7c0f";
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(d.x, d.y);
+      ctx.lineTo(d.x - 3, d.y - d.size * 2);
+      ctx.moveTo(d.x, d.y);
+      ctx.lineTo(d.x + 3, d.y - d.size * 1.8);
+      ctx.stroke();
+    } else if (d.type === "flower") {
+      ctx.fillStyle = d.color;
+      ctx.beginPath();
+      ctx.arc(d.x, d.y, d.size * 0.7, 0, Math.PI * 2);
+      ctx.fill();
+    } else {
+      ctx.fillStyle = "rgba(148, 163, 184, 0.55)";
+      ctx.beginPath();
+      ctx.ellipse(d.x, d.y, d.size * 1.2, d.size * 0.7, 0.3, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+  ctx.restore();
+}
+
+function drawSunkenWell() {
+  ctx.save();
+  const x = 195;
+  const y = 475;
+  ctx.fillStyle = "#475569";
+  ctx.beginPath();
+  ctx.arc(x, y, 26, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = "#0ea5e9";
+  ctx.globalAlpha = 0.75;
+  ctx.beginPath();
+  ctx.arc(x, y, 18, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.globalAlpha = 0.35;
+  ctx.fillStyle = "#bae6fd";
+  ctx.beginPath();
+  ctx.arc(x - 5, y - 5, 6, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+}
+
+function drawCentralPlaza() {
+  const { x: cx, y: cy } = ENVIRONMENT.center;
+  ctx.save();
+
+  // Outer stepped stone ring
+  ctx.fillStyle = "#475569";
+  ctx.beginPath();
+  ctx.arc(cx, cy, 112, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.fillStyle = "#64748b";
+  ctx.beginPath();
+  ctx.arc(cx, cy, 98, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Compass markings
+  ctx.strokeStyle = "rgba(226, 232, 240, 0.3)";
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.arc(cx, cy, 82, 0, Math.PI * 2);
+  ctx.stroke();
+
+  // Glowing rune circle
+  const pulse = 0.45 + 0.25 * Math.sin(gameState.elapsedTime * 2.2);
+  ctx.strokeStyle = `rgba(56, 189, 248, ${pulse})`;
+  ctx.lineWidth = 2.5;
+  ctx.beginPath();
+  ctx.arc(cx, cy, 56, 0, Math.PI * 2);
+  ctx.stroke();
+
+  ctx.restore();
+}
+
+function drawBraziers() {
+  const flicker = Math.sin(gameState.elapsedTime * 11) * 2;
+  for (const b of ENVIRONMENT.braziers) {
+    ctx.save();
+    const glow = ctx.createRadialGradient(b.x, b.y, 2, b.x, b.y, 34 + flicker);
+    glow.addColorStop(0, "rgba(251, 146, 60, 0.55)");
+    glow.addColorStop(1, "rgba(251, 146, 60, 0)");
+    ctx.fillStyle = glow;
+    ctx.beginPath();
+    ctx.arc(b.x, b.y, 34 + flicker, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = "#334155";
+    ctx.beginPath();
+    ctx.arc(b.x, b.y, 9, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = "#fb923c";
+    ctx.beginPath();
+    ctx.arc(b.x, b.y, 5 + flicker * 0.2, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+}
+
+function drawObstacles() {
+  for (const obs of ENVIRONMENT.obstacles) {
+    ctx.save();
+    // Ground shadow
+    ctx.fillStyle = "rgba(0, 0, 0, 0.35)";
+    ctx.beginPath();
+    ctx.ellipse(obs.x + 6, obs.y + 8, obs.r * 1.05, obs.r * 0.78, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    if (obs.type === "obelisk") {
+      // Base plinth
+      ctx.fillStyle = "#334155";
+      ctx.beginPath();
+      ctx.arc(obs.x, obs.y, obs.r, 0, Math.PI * 2);
+      ctx.fill();
+      // Rising obelisk face
+      ctx.fillStyle = "#cbd5e1";
+      ctx.beginPath();
+      ctx.moveTo(obs.x, obs.y - 48);
+      ctx.lineTo(obs.x + 18, obs.y - 6);
+      ctx.lineTo(obs.x, obs.y + 12);
+      ctx.lineTo(obs.x - 18, obs.y - 6);
+      ctx.closePath();
+      ctx.fill();
+      // Glowing rune core
+      ctx.fillStyle = "#38bdf8";
+      ctx.beginPath();
+      ctx.arc(obs.x, obs.y - 14, 5, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (obs.type === "statue") {
+      // Pedestal
+      ctx.fillStyle = "#64748b";
+      ctx.fillRect(obs.x - 18, obs.y - 14, 36, 28);
+      ctx.strokeStyle = "#cbd5e1";
+      ctx.lineWidth = 2;
+      ctx.strokeRect(obs.x - 18, obs.y - 14, 36, 28);
+      // Carved guardian bust
+      ctx.fillStyle = "#94a3b8";
+      ctx.beginPath();
+      ctx.arc(obs.x, obs.y - 18, 12, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = "#e2e8f0";
+      ctx.beginPath();
+      ctx.arc(obs.x - 2, obs.y - 20, 4, 0, Math.PI * 2);
+      ctx.fill();
+    } else {
+      // Ruined stone pillar
+      const height = obs.type === "pillar" ? 28 : 14;
+      ctx.fillStyle = "#64748b";
+      ctx.fillRect(obs.x - obs.r * 0.75, obs.y - height, obs.r * 1.5, height + 6);
+      ctx.fillStyle = "#94a3b8";
+      ctx.beginPath();
+      ctx.ellipse(obs.x, obs.y - height, obs.r * 0.78, obs.r * 0.48, 0, 0, Math.PI * 2);
+      ctx.fill();
+      // Moss accent
+      ctx.fillStyle = "#4d7c0f";
+      ctx.beginPath();
+      ctx.arc(obs.x + obs.r * 0.35, obs.y - height + 3, 5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+}
+
+function drawTrees() {
+  for (const t of ENVIRONMENT.trees) {
+    const r = 24 * t.s;
+    ctx.save();
+    // Shadow
+    ctx.fillStyle = "rgba(0, 0, 0, 0.32)";
+    ctx.beginPath();
+    ctx.ellipse(t.x + 6, t.y + 8, r, r * 0.75, 0, 0, Math.PI * 2);
+    ctx.fill();
+    // Outer canopy
+    ctx.fillStyle = "#14532d";
+    ctx.beginPath();
+    ctx.arc(t.x, t.y, r, 0, Math.PI * 2);
+    ctx.fill();
+    // Mid canopy
+    ctx.fillStyle = "#166534";
+    ctx.beginPath();
+    ctx.arc(t.x - r * 0.2, t.y - r * 0.2, r * 0.76, 0, Math.PI * 2);
+    ctx.fill();
+    // Sunlit highlight
+    ctx.fillStyle = "#22c55e";
+    ctx.globalAlpha = 0.45;
+    ctx.beginPath();
+    ctx.arc(t.x - r * 0.3, t.y - r * 0.3, r * 0.42, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+}
+
+function drawDustMotes() {
+  ctx.save();
+  for (const mote of ENVIRONMENT.dustMotes) {
+    const driftY = ((mote.y - gameState.elapsedTime * mote.speed) % (WORLD_BOUNDS.bottom - WORLD_BOUNDS.top));
+    const y = driftY < WORLD_BOUNDS.top ? WORLD_BOUNDS.bottom - (WORLD_BOUNDS.top - driftY) : driftY;
+    const x = mote.x + Math.sin(gameState.elapsedTime + mote.phase) * 8;
+    const alpha = 0.25 + 0.2 * Math.sin(gameState.elapsedTime * 2 + mote.phase);
+    ctx.fillStyle = `rgba(254, 249, 195, ${alpha})`;
+    ctx.beginPath();
+    ctx.arc(x, y, mote.r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.restore();
+}
+
+function drawLandmarkLabels() {
+  ctx.save();
+  ctx.font = "600 12px system-ui, sans-serif";
+  ctx.textAlign = "center";
+  for (const lm of ENVIRONMENT.landmarks) {
+    const dist = Math.hypot(input.mouse.x - lm.x, input.mouse.y - lm.y);
+    if (dist < 64 || lm.id === "obelisk") {
+      ctx.fillStyle = "rgba(15, 23, 42, 0.75)";
+      const w = ctx.measureText(lm.name).width + 14;
+      ctx.fillRect(lm.x - w / 2, lm.y - 68, w, 20);
+      ctx.fillStyle = "#e0f2fe";
+      ctx.fillText(lm.name, lm.x, lm.y - 54);
+    }
   }
   ctx.restore();
 }
 
 function drawTitleScreen() {
   ctx.save();
+  ctx.fillStyle = "rgba(11, 17, 32, 0.58)";
+  ctx.fillRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
+
   ctx.textAlign = "center";
   ctx.fillStyle = "#f8fafc";
-  ctx.font = "700 44px system-ui, sans-serif";
+  ctx.font = "700 46px system-ui, sans-serif";
   ctx.fillText("Memory Landmark", CANVAS_WIDTH / 2, CANVAS_HEIGHT / 2 - 24);
 
-  ctx.fillStyle = "#94a3b8";
+  ctx.fillStyle = "#cbd5e1";
   ctx.font = "400 18px system-ui, sans-serif";
   ctx.fillText("Press Enter, Space, or Click to Start", CANVAS_WIDTH / 2, CANVAS_HEIGHT / 2 + 24);
   ctx.restore();
