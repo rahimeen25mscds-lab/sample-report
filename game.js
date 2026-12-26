@@ -45,6 +45,9 @@ const gameState = {
   streak: 0,
   timer: 0,
   elapsedTime: 0,
+  memorizeDuration: 8.0, // Seconds all landmarks remain clearly visible
+  landmarkVisibility: 1, // 1 = fully visible, 0 = hidden (memory phase)
+  landmarksVisible: true,
   landmarks: [],
   targetSequence: [],
   playerSequence: [],
@@ -222,7 +225,9 @@ function resetGame() {
   gameState.level = 1;
   gameState.lives = 3;
   gameState.streak = 0;
-  gameState.timer = 0;
+  gameState.timer = gameState.memorizeDuration;
+  gameState.landmarkVisibility = 1;
+  gameState.landmarksVisible = true;
   gameState.playerSequence = [];
   gameState.marker.x = CANVAS_WIDTH / 2;
   gameState.marker.y = 440;
@@ -231,7 +236,7 @@ function resetGame() {
   gameState.marker.facing = 1;
   gameState.marker.walkCycle = 0;
   gameState.marker.isMoving = false;
-  gameState.message = "Explore the ancient ruins and memorize each landmark!";
+  gameState.message = "Memorize all landmark positions before the timer expires!";
 }
 
 function togglePause() {
@@ -261,15 +266,25 @@ function update(dt) {
     case GAME_STATES.MEMORIZE:
     case GAME_STATES.PLAYING:
       updateMarker(dt);
-      gameState.timer += dt;
 
-      if (gameState.phase === GAME_STATES.MEMORIZE && gameState.timer >= 2.5) {
-        gameState.phase = GAME_STATES.PLAYING;
-        gameState.timer = 0;
-        gameState.message = "Select the landmarks from memory.";
+      if (gameState.phase === GAME_STATES.MEMORIZE) {
+        gameState.timer = Math.max(0, gameState.timer - dt);
+        gameState.landmarksVisible = true;
+        // Smooth fade-out during the final 1.2 seconds of memorize phase
+        gameState.landmarkVisibility = gameState.timer < 1.2 ? Math.max(0, gameState.timer / 1.2) : 1;
+
+        if (gameState.timer <= 0) {
+          gameState.phase = GAME_STATES.PLAYING;
+          gameState.landmarksVisible = false;
+          gameState.landmarkVisibility = 0;
+          gameState.message = "Landmarks hidden! Recall where each landmark was located.";
+        }
+      } else {
+        // Smoothly stay faded out during PLAYING
+        gameState.landmarkVisibility = Math.max(0, gameState.landmarkVisibility - dt * 2.5);
       }
 
-      if (input.mouse.justClicked) {
+      if (input.mouse.justClicked && gameState.phase === GAME_STATES.PLAYING) {
         // Placeholder: click advances score to verify mouse input wiring
         gameState.score += 10;
       }
@@ -714,6 +729,7 @@ function drawDustMotes() {
 function drawLandmarkObjects() {
   const t = gameState.elapsedTime;
   const pulse = 0.5 + 0.5 * Math.sin(t * 2.8);
+  const visibility = gameState.phase === GAME_STATES.TITLE ? 1 : gameState.landmarkVisibility;
 
   for (const lm of ENVIRONMENT.landmarks) {
     const hoverDist = Math.hypot(input.mouse.x - lm.x, input.mouse.y - lm.y);
@@ -722,15 +738,36 @@ function drawLandmarkObjects() {
 
     ctx.save();
 
+    // When landmarks are hidden, show only a subtle mist / memory silhouette
+    if (visibility <= 0.02) {
+      ctx.fillStyle = "rgba(15, 23, 42, 0.35)";
+      ctx.beginPath();
+      ctx.arc(lm.x, lm.y, lm.r * 0.75, 0, Math.PI * 2);
+      ctx.fill();
+      if (isHighlighted) {
+        ctx.strokeStyle = "rgba(148, 163, 184, 0.45)";
+        ctx.setLineDash([4, 4]);
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(lm.x, lm.y, lm.r + 6, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.setLineDash([]);
+      }
+      ctx.restore();
+      continue;
+    }
+
+    ctx.globalAlpha = visibility;
+
     // Subtle ground highlight ring when near or hovered
     if (isHighlighted) {
       ctx.strokeStyle = lm.color;
-      ctx.globalAlpha = 0.45 + 0.35 * pulse;
+      ctx.globalAlpha = visibility * (0.45 + 0.35 * pulse);
       ctx.lineWidth = 3;
       ctx.beginPath();
       ctx.arc(lm.x, lm.y, lm.r + 12 + pulse * 4, 0, Math.PI * 2);
       ctx.stroke();
-      ctx.globalAlpha = 1;
+      ctx.globalAlpha = visibility;
     }
 
     if (lm.id === "pillar") {
@@ -857,13 +894,17 @@ function drawLandmarkObjects() {
 }
 
 function drawLandmarkLabels() {
+  const visibility = gameState.phase === GAME_STATES.TITLE ? 1 : gameState.landmarkVisibility;
+  if (visibility <= 0.05) return;
+
   ctx.save();
+  ctx.globalAlpha = visibility;
   ctx.font = "600 12px system-ui, sans-serif";
   ctx.textAlign = "center";
   for (const lm of ENVIRONMENT.landmarks) {
     const hoverDist = Math.hypot(input.mouse.x - lm.x, input.mouse.y - lm.y);
     const playerDist = Math.hypot(gameState.marker.x - lm.x, gameState.marker.y - lm.y);
-    if (hoverDist < 68 || playerDist < 80 || lm.id === "monument") {
+    if (gameState.phase === GAME_STATES.MEMORIZE || hoverDist < 68 || playerDist < 80 || lm.id === "monument") {
       const label = `${lm.name} (${lm.category})`;
       ctx.fillStyle = "rgba(15, 23, 42, 0.82)";
       const w = ctx.measureText(label).width + 16;
@@ -906,6 +947,28 @@ function drawHUD() {
   ctx.textAlign = "right";
   ctx.fillStyle = "#38bdf8";
   ctx.fillText(`State: ${gameState.phase.toUpperCase()}`, CANVAS_WIDTH - 24, 34);
+
+  // Visibility countdown bar during MEMORIZE phase
+  if (gameState.phase === GAME_STATES.MEMORIZE) {
+    const barW = 240;
+    const barH = 12;
+    const bx = CANVAS_WIDTH / 2 - barW / 2;
+    const by = 18;
+    const ratio = Math.max(0, gameState.timer / gameState.memorizeDuration);
+
+    ctx.fillStyle = "rgba(15, 23, 42, 0.78)";
+    ctx.fillRect(bx, by, barW, barH);
+    ctx.fillStyle = ratio > 0.35 ? "#38bdf8" : "#f97316";
+    ctx.fillRect(bx, by, barW * ratio, barH);
+    ctx.strokeStyle = "rgba(226, 232, 240, 0.45)";
+    ctx.lineWidth = 1;
+    ctx.strokeRect(bx, by, barW, barH);
+
+    ctx.textAlign = "center";
+    ctx.fillStyle = "#f8fafc";
+    ctx.font = "600 12px system-ui, sans-serif";
+    ctx.fillText(`Memorize: ${gameState.timer.toFixed(1)}s`, CANVAS_WIDTH / 2, by + 26);
+  }
 
   if (gameState.message) {
     ctx.textAlign = "center";
