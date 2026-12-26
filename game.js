@@ -312,10 +312,10 @@ function checkLandmarkSelection(sourceX, sourceY, reachBonus = 48) {
 
     if (gameState.currentTargetIndex >= gameState.targetSequence.length) {
       gameState.phase = GAME_STATES.VICTORY;
-      gameState.message = "All landmarks remembered! You restored the ruins.";
+      gameState.message = "Two-step objective complete! You reached both landmarks in order.";
     } else {
       const next = getCurrentTargetLandmark();
-      gameState.message = `Target: ${next.name} (${next.category}) — Press E / Space or Click`;
+      gameState.message = `Step ${gameState.currentTargetIndex + 1}/2: Reach ${next.name} (${next.category})`;
     }
   } else {
     gameState.streak = 0;
@@ -340,7 +340,7 @@ function resetGame() {
   gameState.landmarkVisibility = 1;
   gameState.veilOpacity = 0;
   gameState.landmarksVisible = true;
-  gameState.targetSequence = shuffleArray(ENVIRONMENT.landmarks.map((lm) => lm.id));
+  gameState.targetSequence = shuffleArray(ENVIRONMENT.landmarks.map((lm) => lm.id)).slice(0, 2);
   gameState.currentTargetIndex = 0;
   gameState.foundLandmarks = [];
   gameState.feedback.timer = 0;
@@ -353,7 +353,7 @@ function resetGame() {
   gameState.marker.facing = 1;
   gameState.marker.walkCycle = 0;
   gameState.marker.isMoving = false;
-  gameState.message = "Memorize all landmark positions before the mist arrives!";
+  gameState.message = "Memorize the 2-step landmark sequence (1 → 2)!";
 }
 
 function togglePause() {
@@ -403,7 +403,7 @@ function update(dt) {
           gameState.landmarkVisibility = 0;
           gameState.veilOpacity = 1;
           const next = getCurrentTargetLandmark();
-          gameState.message = `Navigate to: ${next.name} (${next.category}) — Press E / Space / Click`;
+          gameState.message = `Step 1/2: Reach ${next.name} (${next.category}) — Press E / Space or Click`;
         }
       } else {
         // Keep mist veil active while environment remains fully playable
@@ -1220,6 +1220,40 @@ function drawLandmarkLabels() {
   ctx.globalAlpha = visibility;
   ctx.font = "600 12px system-ui, sans-serif";
   ctx.textAlign = "center";
+  // Draw sequence path and step badges (1 -> 2) during MEMORIZE phase
+  if (gameState.phase === GAME_STATES.MEMORIZE && visibility > 0.05 && gameState.targetSequence.length === 2) {
+    const lm1 = ENVIRONMENT.landmarks.find((lm) => lm.id === gameState.targetSequence[0]);
+    const lm2 = ENVIRONMENT.landmarks.find((lm) => lm.id === gameState.targetSequence[1]);
+    if (lm1 && lm2) {
+      ctx.save();
+      ctx.globalAlpha = visibility * 0.85;
+      ctx.strokeStyle = "#fde047";
+      ctx.lineWidth = 3;
+      ctx.setLineDash([10, 8]);
+      ctx.beginPath();
+      ctx.moveTo(lm1.x, lm1.y);
+      ctx.lineTo(lm2.x, lm2.y);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      [lm1, lm2].forEach((lm, idx) => {
+        ctx.fillStyle = "#0f172a";
+        ctx.beginPath();
+        ctx.arc(lm.x, lm.y - 54, 13, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = "#fde047";
+        ctx.lineWidth = 2;
+        ctx.stroke();
+        ctx.fillStyle = "#fde047";
+        ctx.font = "700 13px system-ui, sans-serif";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText(String(idx + 1), lm.x, lm.y - 54);
+      });
+      ctx.restore();
+    }
+  }
+
   for (const lm of ENVIRONMENT.landmarks) {
     const hoverDist = Math.hypot(input.mouse.x - lm.x, input.mouse.y - lm.y);
     const playerDist = Math.hypot(gameState.marker.x - lm.x, gameState.marker.y - lm.y);
