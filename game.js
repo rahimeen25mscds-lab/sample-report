@@ -56,6 +56,7 @@ const gameState = {
   currentTargetIndex: 0,   // Index into targetSequence
   foundLandmarks: [],      // IDs of landmarks already discovered & revealed
   feedback: { text: "", color: "#e2e8f0", timer: 0 },
+  selectionEffects: [],    // Expanding ring effects for correct/incorrect picks
   playerSequence: [],
   marker: {
     x: CANVAS_WIDTH / 2,
@@ -260,52 +261,67 @@ function showFeedback(text, color = "#e2e8f0", duration = 1.6) {
   gameState.feedback.timer = duration;
 }
 
-function checkLandmarkSelection() {
+function spawnSelectionEffect(x, y, color) {
+  gameState.selectionEffects.push({
+    x,
+    y,
+    r: 12,
+    maxR: 68,
+    alpha: 1,
+    color,
+  });
+}
+
+function checkLandmarkSelection(sourceX, sourceY, reachBonus = 48) {
   const target = getCurrentTargetLandmark();
   if (!target) return;
 
-  const m = gameState.marker;
   let closest = null;
   let closestDist = Infinity;
 
   for (const lm of ENVIRONMENT.landmarks) {
-    const d = Math.hypot(m.x - lm.x, m.y - lm.y);
+    const d = Math.hypot(sourceX - lm.x, sourceY - lm.y);
     if (d < closestDist) {
       closestDist = d;
       closest = lm;
     }
   }
 
-  // Require the player to actually navigate close to a remembered landmark
-  const reachRange = closest ? closest.r + 48 : 0;
+  // Require the selection point (player or mouse click) to be near a landmark
+  const reachRange = closest ? closest.r + reachBonus : 0;
   if (!closest || closestDist > reachRange) {
-    showFeedback("Move closer to a landmark location!", "#fbbf24", 1.2);
+    showFeedback("Select closer to a remembered landmark!", "#fbbf24", 1.2);
+    spawnSelectionEffect(sourceX, sourceY, "#fbbf24");
     return;
   }
 
   if (gameState.foundLandmarks.includes(closest.id)) {
-    showFeedback("Already discovered! Try another location.", "#94a3b8", 1.2);
+    showFeedback(`${closest.name} is already discovered!`, "#94a3b8", 1.2);
+    spawnSelectionEffect(closest.x, closest.y, "#94a3b8");
     return;
   }
 
   if (closest.id === target.id) {
     gameState.foundLandmarks.push(closest.id);
     gameState.streak += 1;
-    gameState.score += 100 + (gameState.streak - 1) * 25;
+    const points = 100 + (gameState.streak - 1) * 25;
+    gameState.score += points;
     gameState.currentTargetIndex += 1;
-    showFeedback(`Found ${closest.name}! +${100 + (gameState.streak - 1) * 25}`, "#4ade80", 1.8);
+    showFeedback(`Correct! Found ${closest.name} (+${points})`, "#4ade80", 1.8);
+    spawnSelectionEffect(closest.x, closest.y, "#4ade80");
 
     if (gameState.currentTargetIndex >= gameState.targetSequence.length) {
       gameState.phase = GAME_STATES.VICTORY;
       gameState.message = "All landmarks remembered! You restored the ruins.";
     } else {
       const next = getCurrentTargetLandmark();
-      gameState.message = `Navigate to: ${next.name} (${next.category}) — Press E / Space / Click`;
+      gameState.message = `Target: ${next.name} (${next.category}) — Press E / Space or Click`;
     }
   } else {
     gameState.streak = 0;
     gameState.lives -= 1;
-    showFeedback(`Wrong location! That was ${closest.name}.`, "#f87171", 1.8);
+    showFeedback(`Incorrect! That was ${closest.name}. (-1 Life)`, "#f87171", 1.8);
+    spawnSelectionEffect(closest.x, closest.y, "#f87171");
 
     if (gameState.lives <= 0) {
       gameState.phase = GAME_STATES.GAME_OVER;
@@ -328,6 +344,7 @@ function resetGame() {
   gameState.currentTargetIndex = 0;
   gameState.foundLandmarks = [];
   gameState.feedback.timer = 0;
+  gameState.selectionEffects = [];
   gameState.playerSequence = [];
   gameState.marker.x = CANVAS_WIDTH / 2;
   gameState.marker.y = 440;
@@ -398,11 +415,24 @@ function update(dt) {
         gameState.feedback.timer = Math.max(0, gameState.feedback.timer - dt);
       }
 
-      if (
-        gameState.phase === GAME_STATES.PLAYING &&
-        (input.mouse.justClicked || input.justPressed.has("e") || input.justPressed.has(" ") || input.justPressed.has("enter"))
-      ) {
-        checkLandmarkSelection();
+      // Update expanding selection feedback rings
+      for (let i = gameState.selectionEffects.length - 1; i >= 0; i--) {
+        const fx = gameState.selectionEffects[i];
+        fx.r += 110 * dt;
+        fx.alpha = Math.max(0, 1 - fx.r / fx.maxR);
+        if (fx.r >= fx.maxR) gameState.selectionEffects.splice(i, 1);
+      }
+
+      if (gameState.phase === GAME_STATES.PLAYING) {
+        if (input.mouse.justClicked) {
+          checkLandmarkSelection(input.mouse.x, input.mouse.y, 40);
+        } else if (
+          input.justPressed.has("e") ||
+          input.justPressed.has(" ") ||
+          input.justPressed.has("enter")
+        ) {
+          checkLandmarkSelection(gameState.marker.x, gameState.marker.y, 52);
+        }
       }
       break;
 
@@ -564,6 +594,7 @@ function render() {
   drawObstacles();
   drawLandmarkObjects();
   drawVisibilityVeil();
+  drawSelectionEffects();
   drawMarker();
   drawTrees();
   drawDustMotes();
@@ -1165,6 +1196,19 @@ function drawVisibilityVeil() {
     ctx.fill();
   }
 
+  ctx.restore();
+}
+
+function drawSelectionEffects() {
+  ctx.save();
+  for (const fx of gameState.selectionEffects) {
+    ctx.globalAlpha = fx.alpha;
+    ctx.strokeStyle = fx.color;
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.arc(fx.x, fx.y, fx.r, 0, Math.PI * 2);
+    ctx.stroke();
+  }
   ctx.restore();
 }
 
