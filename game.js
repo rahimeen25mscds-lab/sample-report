@@ -57,6 +57,7 @@ const gameState = {
   targetSequence: [],      // Shuffled array of landmark IDs to find
   currentTargetIndex: 0,   // Index into targetSequence
   foundLandmarks: [],      // IDs of landmarks already discovered & revealed
+  failureReason: "",       // "Out of Attempts" | "Time Expired"
   feedback: { text: "", color: "#e2e8f0", timer: 0 },
   selectionEffects: [],    // Expanding ring effects for correct/incorrect picks
   playerSequence: [],
@@ -329,7 +330,8 @@ function checkLandmarkSelection(sourceX, sourceY, reachBonus = 48) {
 
     if (gameState.lives <= 0) {
       gameState.phase = GAME_STATES.GAME_OVER;
-      gameState.message = "Out of lives! The ruins remain lost in mist.";
+      gameState.failureReason = "Out of Attempts";
+      gameState.message = "No attempts left! Press Retry to try Level 1 again.";
     }
   }
 }
@@ -348,6 +350,7 @@ function resetGame() {
   gameState.targetSequence = shuffleArray(ENVIRONMENT.landmarks.map((lm) => lm.id)).slice(0, 2);
   gameState.currentTargetIndex = 0;
   gameState.foundLandmarks = [];
+  gameState.failureReason = "";
   gameState.feedback.timer = 0;
   gameState.selectionEffects = [];
   gameState.playerSequence = [];
@@ -418,7 +421,8 @@ function update(dt) {
 
         if (gameState.playTimer <= 0 && gameState.phase === GAME_STATES.PLAYING) {
           gameState.phase = GAME_STATES.GAME_OVER;
-          gameState.message = "Time expired! Try navigating faster next round.";
+          gameState.failureReason = "Time Expired";
+          gameState.message = "Time expired! Press Retry to try Level 1 again.";
         }
       }
 
@@ -619,9 +623,9 @@ function render() {
     if (gameState.phase === GAME_STATES.PAUSED) {
       drawOverlay("PAUSED", "Press P or Esc to resume");
     } else if (gameState.phase === GAME_STATES.VICTORY) {
-      drawOverlay("RUINS RESTORED!", `Final Score: ${gameState.score} — Press Enter, Space, or Click to play again`);
+      drawResultScreen(true);
     } else if (gameState.phase === GAME_STATES.GAME_OVER) {
-      drawOverlay("GAME OVER", `Final Score: ${gameState.score} — Press Enter, Space, or Click to restart`);
+      drawResultScreen(false);
     }
   }
 }
@@ -1480,6 +1484,77 @@ function drawMouseIndicator() {
   ctx.strokeStyle = "rgba(248, 250, 252, 0.5)";
   ctx.lineWidth = 1.5;
   ctx.stroke();
+  ctx.restore();
+}
+
+function drawResultScreen(isVictory) {
+  ctx.save();
+  ctx.fillStyle = "rgba(11, 17, 32, 0.78)";
+  ctx.fillRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
+
+  const cardW = 440;
+  const cardH = 290;
+  const cx = CANVAS_WIDTH / 2;
+  const cy = CANVAS_HEIGHT / 2;
+  const x = cx - cardW / 2;
+  const y = cy - cardH / 2;
+  const accent = isVictory ? "#4ade80" : "#f87171";
+
+  // Card panel
+  ctx.fillStyle = "#0f172a";
+  ctx.beginPath();
+  ctx.roundRect(x, y, cardW, cardH, 16);
+  ctx.fill();
+  ctx.strokeStyle = accent;
+  ctx.lineWidth = 2.5;
+  ctx.stroke();
+
+  // Heading
+  ctx.textAlign = "center";
+  ctx.fillStyle = accent;
+  ctx.font = "800 32px system-ui, sans-serif";
+  ctx.fillText(isVictory ? "LEVEL 1 COMPLETE!" : "LEVEL 1 FAILED", cx, y + 54);
+
+  // Subtitle / failure reason
+  ctx.fillStyle = "#cbd5e1";
+  ctx.font = "500 15px system-ui, sans-serif";
+  ctx.fillText(
+    isVictory
+      ? "Both landmarks identified in sequence!"
+      : gameState.failureReason || "Try again to master the ruins.",
+    cx,
+    y + 84
+  );
+
+  // Stats grid
+  ctx.fillStyle = "#f8fafc";
+  ctx.font = "600 16px system-ui, sans-serif";
+  ctx.fillText(`Final Score: ${gameState.score}`, cx, y + 128);
+  ctx.fillText(
+    `Landmarks: ${gameState.foundLandmarks.length}/${gameState.targetSequence.length}`,
+    cx,
+    y + 156
+  );
+  ctx.fillText(
+    `Time Remaining: ${gameState.playTimer.toFixed(1)}s  |  Attempts: ${gameState.lives}/3`,
+    cx,
+    y + 184
+  );
+
+  // Action button
+  const btnW = 200;
+  const btnH = 44;
+  const bx = cx - btnW / 2;
+  const by = y + 216;
+  ctx.fillStyle = accent;
+  ctx.beginPath();
+  ctx.roundRect(bx, by, btnW, btnH, 10);
+  ctx.fill();
+
+  ctx.fillStyle = "#0f172a";
+  ctx.font = "700 16px system-ui, sans-serif";
+  ctx.fillText(isVictory ? "Play Again" : "Retry Level 1", cx, by + 28);
+
   ctx.restore();
 }
 
