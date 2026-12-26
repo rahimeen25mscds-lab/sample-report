@@ -26,6 +26,7 @@ const GAME_STATES = {
   MEMORIZE: "memorize",
   PLAYING: "playing",
   PAUSED: "paused",
+  VICTORY: "victory",
   GAME_OVER: "gameOver",
 };
 
@@ -51,7 +52,10 @@ const gameState = {
   veilOpacity: 0,        // 0 = clear daylight ruins, 1 = dark memory mist overlay
   landmarksVisible: true,
   landmarks: [],
-  targetSequence: [],
+  targetSequence: [],      // Shuffled array of landmark IDs to find
+  currentTargetIndex: 0,   // Index into targetSequence
+  foundLandmarks: [],      // IDs of landmarks already discovered & revealed
+  feedback: { text: "", color: "#e2e8f0", timer: 0 },
   playerSequence: [],
   marker: {
     x: CANVAS_WIDTH / 2,
@@ -221,6 +225,80 @@ function clearFrameInputs() {
 }
 
 // 4. Helper Functions
+function shuffleArray(list) {
+  const arr = [...list];
+  for (let i = arr.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [arr[i], arr[j]] = [arr[j], arr[i]];
+  }
+  return arr;
+}
+
+function getCurrentTargetLandmark() {
+  const id = gameState.targetSequence[gameState.currentTargetIndex];
+  return ENVIRONMENT.landmarks.find((lm) => lm.id === id) || null;
+}
+
+function showFeedback(text, color = "#e2e8f0", duration = 1.6) {
+  gameState.feedback.text = text;
+  gameState.feedback.color = color;
+  gameState.feedback.timer = duration;
+}
+
+function checkLandmarkSelection() {
+  const target = getCurrentTargetLandmark();
+  if (!target) return;
+
+  const m = gameState.marker;
+  let closest = null;
+  let closestDist = Infinity;
+
+  for (const lm of ENVIRONMENT.landmarks) {
+    const d = Math.hypot(m.x - lm.x, m.y - lm.y);
+    if (d < closestDist) {
+      closestDist = d;
+      closest = lm;
+    }
+  }
+
+  // Require the player to actually navigate close to a remembered landmark
+  const reachRange = closest ? closest.r + 48 : 0;
+  if (!closest || closestDist > reachRange) {
+    showFeedback("Move closer to a landmark location!", "#fbbf24", 1.2);
+    return;
+  }
+
+  if (gameState.foundLandmarks.includes(closest.id)) {
+    showFeedback("Already discovered! Try another location.", "#94a3b8", 1.2);
+    return;
+  }
+
+  if (closest.id === target.id) {
+    gameState.foundLandmarks.push(closest.id);
+    gameState.streak += 1;
+    gameState.score += 100 + (gameState.streak - 1) * 25;
+    gameState.currentTargetIndex += 1;
+    showFeedback(`Found ${closest.name}! +${100 + (gameState.streak - 1) * 25}`, "#4ade80", 1.8);
+
+    if (gameState.currentTargetIndex >= gameState.targetSequence.length) {
+      gameState.phase = GAME_STATES.VICTORY;
+      gameState.message = "All landmarks remembered! You restored the ruins.";
+    } else {
+      const next = getCurrentTargetLandmark();
+      gameState.message = `Navigate to: ${next.name} (${next.category}) — Press E / Space / Click`;
+    }
+  } else {
+    gameState.streak = 0;
+    gameState.lives -= 1;
+    showFeedback(`Wrong location! That was ${closest.name}.`, "#f87171", 1.8);
+
+    if (gameState.lives <= 0) {
+      gameState.phase = GAME_STATES.GAME_OVER;
+      gameState.message = "Out of lives! The ruins remain lost in mist.";
+    }
+  }
+}
+
 function resetGame() {
   gameState.phase = GAME_STATES.MEMORIZE;
   gameState.score = 0;
@@ -231,6 +309,10 @@ function resetGame() {
   gameState.landmarkVisibility = 1;
   gameState.veilOpacity = 0;
   gameState.landmarksVisible = true;
+  gameState.targetSequence = shuffleArray(ENVIRONMENT.landmarks.map((lm) => lm.id));
+  gameState.currentTargetIndex = 0;
+  gameState.foundLandmarks = [];
+  gameState.feedback.timer = 0;
   gameState.playerSequence = [];
   gameState.marker.x = CANVAS_WIDTH / 2;
   gameState.marker.y = 440;
@@ -239,7 +321,7 @@ function resetGame() {
   gameState.marker.facing = 1;
   gameState.marker.walkCycle = 0;
   gameState.marker.isMoving = false;
-  gameState.message = "Memorize all landmark positions before the timer expires!";
+  gameState.message = "Memorize all landmark positions before the mist arrives!";
 }
 
 function togglePause() {
@@ -288,7 +370,8 @@ function update(dt) {
           gameState.landmarksVisible = false;
           gameState.landmarkVisibility = 0;
           gameState.veilOpacity = 1;
-          gameState.message = "Dark mist conceals the landmarks! Explore and recall them.";
+          const next = getCurrentTargetLandmark();
+          gameState.message = `Navigate to: ${next.name} (${next.category}) — Press E / Space / Click`;
         }
       } else {
         // Keep mist veil active while environment remains fully playable
@@ -296,15 +379,22 @@ function update(dt) {
         gameState.veilOpacity = Math.min(1, gameState.veilOpacity + dt * 2.0);
       }
 
-      if (input.mouse.justClicked && gameState.phase === GAME_STATES.PLAYING) {
-        // Placeholder: click advances score to verify mouse input wiring
-        gameState.score += 10;
+      if (gameState.feedback.timer > 0) {
+        gameState.feedback.timer = Math.max(0, gameState.feedback.timer - dt);
+      }
+
+      if (
+        gameState.phase === GAME_STATES.PLAYING &&
+        (input.mouse.justClicked || input.justPressed.has("e") || input.justPressed.has(" ") || input.justPressed.has("enter"))
+      ) {
+        checkLandmarkSelection();
       }
       break;
 
     case GAME_STATES.PAUSED:
       break;
 
+    case GAME_STATES.VICTORY:
     case GAME_STATES.GAME_OVER:
       if (input.justPressed.has("enter") || input.justPressed.has(" ") || input.mouse.justClicked) {
         resetGame();
@@ -430,8 +520,10 @@ function render() {
     drawHUD();
     if (gameState.phase === GAME_STATES.PAUSED) {
       drawOverlay("PAUSED", "Press P or Esc to resume");
+    } else if (gameState.phase === GAME_STATES.VICTORY) {
+      drawOverlay("RUINS RESTORED!", `Final Score: ${gameState.score} — Press Enter, Space, or Click to play again`);
     } else if (gameState.phase === GAME_STATES.GAME_OVER) {
-      drawOverlay("GAME OVER", "Press Enter, Space, or Click to restart");
+      drawOverlay("GAME OVER", `Final Score: ${gameState.score} — Press Enter, Space, or Click to restart`);
     }
   }
 }
@@ -745,6 +837,8 @@ function drawLandmarkObjects() {
   const visibility = gameState.phase === GAME_STATES.TITLE ? 1 : gameState.landmarkVisibility;
 
   for (const lm of ENVIRONMENT.landmarks) {
+    const isFound = gameState.foundLandmarks.includes(lm.id);
+    const localVisibility = isFound ? 1 : visibility;
     const hoverDist = Math.hypot(input.mouse.x - lm.x, input.mouse.y - lm.y);
     const playerDist = Math.hypot(gameState.marker.x - lm.x, gameState.marker.y - lm.y);
     const isHighlighted = hoverDist < 58 || playerDist < 72;
@@ -752,13 +846,13 @@ function drawLandmarkObjects() {
     ctx.save();
 
     // When landmarks are hidden, show only a subtle mist / memory silhouette
-    if (visibility <= 0.02) {
+    if (localVisibility <= 0.02) {
       ctx.fillStyle = "rgba(15, 23, 42, 0.35)";
       ctx.beginPath();
       ctx.arc(lm.x, lm.y, lm.r * 0.75, 0, Math.PI * 2);
       ctx.fill();
       if (isHighlighted) {
-        ctx.strokeStyle = "rgba(148, 163, 184, 0.45)";
+        ctx.strokeStyle = "rgba(148, 163, 184, 0.6)";
         ctx.setLineDash([4, 4]);
         ctx.lineWidth = 2;
         ctx.beginPath();
@@ -770,17 +864,17 @@ function drawLandmarkObjects() {
       continue;
     }
 
-    ctx.globalAlpha = visibility;
+    ctx.globalAlpha = localVisibility;
 
     // Subtle ground highlight ring when near or hovered
-    if (isHighlighted) {
+    if (isHighlighted || isFound) {
       ctx.strokeStyle = lm.color;
-      ctx.globalAlpha = visibility * (0.45 + 0.35 * pulse);
-      ctx.lineWidth = 3;
+      ctx.globalAlpha = localVisibility * (isFound ? 0.85 : 0.45 + 0.35 * pulse);
+      ctx.lineWidth = isFound ? 3.5 : 3;
       ctx.beginPath();
       ctx.arc(lm.x, lm.y, lm.r + 12 + pulse * 4, 0, Math.PI * 2);
       ctx.stroke();
-      ctx.globalAlpha = visibility;
+      ctx.globalAlpha = localVisibility;
     }
 
     if (lm.id === "pillar") {
@@ -928,9 +1022,11 @@ function drawVisibilityVeil() {
     WORLD_BOUNDS.bottom - WORLD_BOUNDS.top
   );
 
-  // Swirling dark mist clouds concealing each hidden landmark position
+  // Swirling dark mist clouds concealing each hidden (undiscovered) landmark position
   for (let i = 0; i < ENVIRONMENT.landmarks.length; i++) {
     const lm = ENVIRONMENT.landmarks[i];
+    if (gameState.foundLandmarks.includes(lm.id)) continue;
+
     const driftX = Math.sin(t * 0.9 + i * 1.7) * 6;
     const driftY = Math.cos(t * 0.7 + i * 2.1) * 4;
     const r = lm.r + 22;
@@ -1024,6 +1120,34 @@ function drawHUD() {
     ctx.fillStyle = "#f8fafc";
     ctx.font = "600 12px system-ui, sans-serif";
     ctx.fillText(`Memorize: ${gameState.timer.toFixed(1)}s`, CANVAS_WIDTH / 2, by + 26);
+  }
+
+  // Target progress banner during PLAYING
+  if (gameState.phase === GAME_STATES.PLAYING) {
+    const target = getCurrentTargetLandmark();
+    if (target) {
+      ctx.textAlign = "center";
+      ctx.fillStyle = "rgba(15, 23, 42, 0.8)";
+      ctx.fillRect(CANVAS_WIDTH / 2 - 175, 14, 350, 30);
+      ctx.strokeStyle = target.color;
+      ctx.lineWidth = 1.5;
+      ctx.strokeRect(CANVAS_WIDTH / 2 - 175, 14, 350, 30);
+      ctx.fillStyle = "#f8fafc";
+      ctx.font = "600 14px system-ui, sans-serif";
+      ctx.fillText(
+        `Find: ${target.name} (${gameState.foundLandmarks.length}/${gameState.targetSequence.length})`,
+        CANVAS_WIDTH / 2,
+        34
+      );
+    }
+  }
+
+  // Transient feedback toast
+  if (gameState.feedback.timer > 0) {
+    ctx.textAlign = "center";
+    ctx.font = "700 16px system-ui, sans-serif";
+    ctx.fillStyle = gameState.feedback.color;
+    ctx.fillText(gameState.feedback.text, CANVAS_WIDTH / 2, 70);
   }
 
   if (gameState.message) {
