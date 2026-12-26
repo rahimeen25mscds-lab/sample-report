@@ -85,13 +85,28 @@ const ENVIRONMENT = {
     { x: 640, y: 245, r: 22, type: "statue" },
     { x: 320, y: 425, r: 22, type: "statue" },
     { x: 640, y: 425, r: 22, type: "statue" },
-    // Ancient ruin pillars
+    // Ancient ruin pillars & broken pillars
     { x: 185, y: 175, r: 20, type: "pillar" },
     { x: 240, y: 155, r: 16, type: "pillar_broken" },
     { x: 775, y: 175, r: 20, type: "pillar" },
     { x: 720, y: 155, r: 16, type: "pillar_broken" },
     { x: 175, y: 495, r: 20, type: "pillar_broken" },
     { x: 785, y: 495, r: 20, type: "pillar" },
+    // Static mossy rocks / boulders
+    { x: 140, y: 290, r: 18, type: "rock" },
+    { x: 825, y: 310, r: 21, type: "rock" },
+    { x: 395, y: 150, r: 16, type: "rock" },
+    { x: 575, y: 515, r: 19, type: "rock" },
+  ],
+  // Solid rectangular obstacles (ruined walls & fallen trees) for AABB-circle collision
+  rectObstacles: [
+    // Ruined stone wall segments inside the courtyard
+    { x: 260, y: 312, w: 68, h: 18, type: "wall" },
+    { x: 632, y: 312, w: 68, h: 18, type: "wall" },
+    { x: 420, y: 515, w: 120, h: 18, type: "wall" },
+    // Fallen tree logs
+    { x: 118, y: 390, w: 72, h: 18, type: "fallen_tree" },
+    { x: 745, y: 240, w: 74, h: 18, type: "fallen_tree" },
   ],
   // Recognizable named landmarks with unique visual appearances and positions
   landmarks: [
@@ -491,6 +506,47 @@ function updateMarker(dt) {
       }
     }
   }
+
+  // Push out of rectangular obstacles (ruined walls & fallen trees)
+  for (const rect of ENVIRONMENT.rectObstacles) {
+    const closestX = Math.max(rect.x, Math.min(m.x, rect.x + rect.w));
+    const closestY = Math.max(rect.y, Math.min(m.y, rect.y + rect.h));
+    const ox = m.x - closestX;
+    const oy = m.y - closestY;
+    const dist = Math.hypot(ox, oy);
+
+    if (dist < m.radius) {
+      let nx = 0;
+      let ny = 0;
+      let push = 0;
+
+      if (dist > 0.0001) {
+        nx = ox / dist;
+        ny = oy / dist;
+        push = m.radius - dist;
+      } else {
+        // Fallback if player center is directly inside the rectangle
+        const toLeft = m.x - rect.x;
+        const toRight = rect.x + rect.w - m.x;
+        const toTop = m.y - rect.y;
+        const toBottom = rect.y + rect.h - m.y;
+        const minPen = Math.min(toLeft, toRight, toTop, toBottom);
+        if (minPen === toLeft) { nx = -1; push = toLeft + m.radius; }
+        else if (minPen === toRight) { nx = 1; push = toRight + m.radius; }
+        else if (minPen === toTop) { ny = -1; push = toTop + m.radius; }
+        else { ny = 1; push = toBottom + m.radius; }
+      }
+
+      m.x += nx * push;
+      m.y += ny * push;
+
+      const dot = m.vx * nx + m.vy * ny;
+      if (dot < 0) {
+        m.vx -= dot * nx;
+        m.vy -= dot * ny;
+      }
+    }
+  }
 }
 
 // 6. Render Logic
@@ -768,6 +824,20 @@ function drawObstacles() {
       ctx.beginPath();
       ctx.arc(obs.x - 2, obs.y - 20, 4, 0, Math.PI * 2);
       ctx.fill();
+    } else if (obs.type === "rock") {
+      // Static mossy boulder
+      ctx.fillStyle = "#475569";
+      ctx.beginPath();
+      ctx.ellipse(obs.x, obs.y, obs.r * 1.05, obs.r * 0.82, -0.2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = "#64748b";
+      ctx.beginPath();
+      ctx.ellipse(obs.x - obs.r * 0.2, obs.y - obs.r * 0.2, obs.r * 0.65, obs.r * 0.5, -0.2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = "#4d7c0f";
+      ctx.beginPath();
+      ctx.arc(obs.x + obs.r * 0.25, obs.y - obs.r * 0.35, obs.r * 0.28, 0, Math.PI * 2);
+      ctx.fill();
     } else {
       // Ruined stone pillar
       const height = obs.type === "pillar" ? 28 : 14;
@@ -781,6 +851,59 @@ function drawObstacles() {
       ctx.fillStyle = "#4d7c0f";
       ctx.beginPath();
       ctx.arc(obs.x + obs.r * 0.35, obs.y - height + 3, 5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  // Draw rectangular static obstacles (ruined walls & fallen trees)
+  for (const rect of ENVIRONMENT.rectObstacles) {
+    ctx.save();
+    // Shadow
+    ctx.fillStyle = "rgba(0, 0, 0, 0.32)";
+    ctx.fillRect(rect.x + 5, rect.y + 6, rect.w, rect.h);
+
+    if (rect.type === "wall") {
+      ctx.fillStyle = "#475569";
+      ctx.fillRect(rect.x, rect.y, rect.w, rect.h);
+      ctx.strokeStyle = "#94a3b8";
+      ctx.lineWidth = 1.5;
+      ctx.strokeRect(rect.x, rect.y, rect.w, rect.h);
+      // Brick joints
+      ctx.strokeStyle = "#334155";
+      for (let bx = rect.x + 18; bx < rect.x + rect.w; bx += 18) {
+        ctx.beginPath();
+        ctx.moveTo(bx, rect.y);
+        ctx.lineTo(bx, rect.y + rect.h);
+        ctx.stroke();
+      }
+      // Moss cap
+      ctx.fillStyle = "#4d7c0f";
+      ctx.fillRect(rect.x + 4, rect.y, 16, 4);
+    } else {
+      // Fallen tree log
+      ctx.fillStyle = "#78350f";
+      ctx.beginPath();
+      ctx.roundRect(rect.x, rect.y, rect.w, rect.h, 8);
+      ctx.fill();
+      // Bark lines
+      ctx.strokeStyle = "#451a03";
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(rect.x + 10, rect.y + 6);
+      ctx.lineTo(rect.x + rect.w - 14, rect.y + 6);
+      ctx.moveTo(rect.x + 18, rect.y + 12);
+      ctx.lineTo(rect.x + rect.w - 20, rect.y + 12);
+      ctx.stroke();
+      // Hollow cut end
+      ctx.fillStyle = "#d97706";
+      ctx.beginPath();
+      ctx.ellipse(rect.x + rect.w - 5, rect.y + rect.h / 2, 4, rect.h / 2 - 2, 0, 0, Math.PI * 2);
+      ctx.fill();
+      // Moss patch on log
+      ctx.fillStyle = "#4d7c0f";
+      ctx.beginPath();
+      ctx.ellipse(rect.x + 22, rect.y + 3, 10, 4, 0, 0, Math.PI * 2);
       ctx.fill();
     }
     ctx.restore();
