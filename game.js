@@ -51,8 +51,15 @@ const gameState = {
   marker: {
     x: CANVAS_WIDTH / 2,
     y: 440,
-    speed: 220,
-    radius: 11,
+    vx: 0,
+    vy: 0,
+    speed: 225,
+    accel: 1650,
+    drag: 11,
+    radius: 13,
+    facing: 1,       // 1 = right, -1 = left
+    walkCycle: 0,
+    isMoving: false,
   },
   message: "",
 };
@@ -219,6 +226,11 @@ function resetGame() {
   gameState.playerSequence = [];
   gameState.marker.x = CANVAS_WIDTH / 2;
   gameState.marker.y = 440;
+  gameState.marker.vx = 0;
+  gameState.marker.vy = 0;
+  gameState.marker.facing = 1;
+  gameState.marker.walkCycle = 0;
+  gameState.marker.isMoving = false;
   gameState.message = "Explore the ancient ruins and memorize each landmark!";
 }
 
@@ -290,12 +302,56 @@ function updateMarker(dt) {
   }
 
   const m = gameState.marker;
-  const nextX = m.x + dx * m.speed * dt;
-  const nextY = m.y + dy * m.speed * dt;
+
+  // Smooth acceleration toward input direction, exponential damping when idle
+  if (dx !== 0 || dy !== 0) {
+    m.vx += dx * m.accel * dt;
+    m.vy += dy * m.accel * dt;
+    if (dx !== 0) m.facing = dx > 0 ? 1 : -1;
+  } else {
+    const damp = Math.exp(-m.drag * dt);
+    m.vx *= damp;
+    m.vy *= damp;
+    if (Math.hypot(m.vx, m.vy) < 4) {
+      m.vx = 0;
+      m.vy = 0;
+    }
+  }
+
+  // Clamp velocity to max speed
+  const currentSpeed = Math.hypot(m.vx, m.vy);
+  if (currentSpeed > m.speed) {
+    const scale = m.speed / currentSpeed;
+    m.vx *= scale;
+    m.vy *= scale;
+  }
+
+  // Advance walking animation cycle based on actual speed
+  m.isMoving = currentSpeed > 15;
+  if (m.isMoving) {
+    m.walkCycle += (currentSpeed / m.speed) * 11 * dt;
+  } else {
+    m.walkCycle = 0;
+  }
+
+  m.x += m.vx * dt;
+  m.y += m.vy * dt;
 
   // Enforce playable world boundaries (inside the stone ruin walls)
-  m.x = Math.max(WORLD_BOUNDS.left + m.radius, Math.min(WORLD_BOUNDS.right - m.radius, nextX));
-  m.y = Math.max(WORLD_BOUNDS.top + m.radius, Math.min(WORLD_BOUNDS.bottom - m.radius, nextY));
+  if (m.x < WORLD_BOUNDS.left + m.radius) {
+    m.x = WORLD_BOUNDS.left + m.radius;
+    m.vx = 0;
+  } else if (m.x > WORLD_BOUNDS.right - m.radius) {
+    m.x = WORLD_BOUNDS.right - m.radius;
+    m.vx = 0;
+  }
+  if (m.y < WORLD_BOUNDS.top + m.radius) {
+    m.y = WORLD_BOUNDS.top + m.radius;
+    m.vy = 0;
+  } else if (m.y > WORLD_BOUNDS.bottom - m.radius) {
+    m.y = WORLD_BOUNDS.bottom - m.radius;
+    m.vy = 0;
+  }
 
   // Push out of solid obstacles (pillars, statues, central obelisk)
   for (const obs of ENVIRONMENT.obstacles) {
@@ -304,9 +360,18 @@ function updateMarker(dt) {
     const dist = Math.hypot(ox, oy);
     const minDist = m.radius + obs.r;
     if (dist > 0 && dist < minDist) {
+      const nx = ox / dist;
+      const ny = oy / dist;
       const push = minDist - dist;
-      m.x += (ox / dist) * push;
-      m.y += (oy / dist) * push;
+      m.x += nx * push;
+      m.y += ny * push;
+
+      // Cancel inward velocity component for smooth sliding
+      const dot = m.vx * nx + m.vy * ny;
+      if (dot < 0) {
+        m.vx -= dot * nx;
+        m.vy -= dot * ny;
+      }
     }
   }
 }
@@ -703,14 +768,88 @@ function drawHUD() {
 
 function drawMarker() {
   const m = gameState.marker;
+  const bob = m.isMoving
+    ? Math.abs(Math.sin(m.walkCycle * 2)) * 3.2
+    : Math.sin(gameState.elapsedTime * 3.2) * 1.1;
+  const legSwing = m.isMoving ? Math.sin(m.walkCycle) * 5.5 : 0;
+  const armSwing = m.isMoving ? -Math.sin(m.walkCycle) * 4.5 : 0;
+  const capeSway = m.isMoving ? Math.sin(m.walkCycle - 0.6) * 3 : Math.sin(gameState.elapsedTime * 2) * 1.2;
+
   ctx.save();
+  ctx.translate(m.x, m.y);
+
+  // Ground shadow
+  ctx.fillStyle = "rgba(0, 0, 0, 0.35)";
   ctx.beginPath();
-  ctx.arc(m.x, m.y, m.radius, 0, Math.PI * 2);
-  ctx.fillStyle = "#38bdf8";
+  ctx.ellipse(0, 11, 11, 5.5, 0, 0, Math.PI * 2);
   ctx.fill();
-  ctx.lineWidth = 2;
-  ctx.strokeStyle = "#e0f2fe";
+
+  // Flip horizontally based on facing direction
+  ctx.scale(m.facing, 1);
+
+  // Flowing explorer scarf / cape behind body
+  ctx.fillStyle = "#e11d48";
+  ctx.beginPath();
+  ctx.moveTo(-4, -10 - bob);
+  ctx.lineTo(-14 - capeSway * 0.6, 2 - bob * 0.4);
+  ctx.lineTo(-6, 4 - bob * 0.4);
+  ctx.closePath();
+  ctx.fill();
+
+  // Back leg
+  ctx.strokeStyle = "#334155";
+  ctx.lineWidth = 4.5;
+  ctx.lineCap = "round";
+  ctx.beginPath();
+  ctx.moveTo(-2, 2 - bob * 0.5);
+  ctx.lineTo(-2 - legSwing, 10);
   ctx.stroke();
+
+  // Front leg
+  ctx.strokeStyle = "#1e293b";
+  ctx.beginPath();
+  ctx.moveTo(2, 2 - bob * 0.5);
+  ctx.lineTo(2 + legSwing, 10);
+  ctx.stroke();
+
+  // Tunic / torso
+  ctx.fillStyle = "#0284c7";
+  ctx.beginPath();
+  ctx.roundRect(-7, -11 - bob, 14, 15, 4);
+  ctx.fill();
+
+  // Leather belt
+  ctx.fillStyle = "#78350f";
+  ctx.fillRect(-7, -1 - bob, 14, 3);
+
+  // Arm (front swinging)
+  ctx.strokeStyle = "#38bdf8";
+  ctx.lineWidth = 3.5;
+  ctx.beginPath();
+  ctx.moveTo(4, -7 - bob);
+  ctx.lineTo(5 + armSwing, 0 - bob);
+  ctx.stroke();
+
+  // Head
+  ctx.fillStyle = "#fde68a";
+  ctx.beginPath();
+  ctx.arc(0, -17 - bob, 7.5, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Eye
+  ctx.fillStyle = "#0f172a";
+  ctx.beginPath();
+  ctx.arc(3, -17.5 - bob, 1.3, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Explorer hat / hood
+  ctx.fillStyle = "#0369a1";
+  ctx.beginPath();
+  ctx.arc(0, -19.5 - bob, 7.8, Math.PI, 0);
+  ctx.closePath();
+  ctx.fill();
+  ctx.fillRect(-9, -20.5 - bob, 18, 2.8);
+
   ctx.restore();
 }
 
