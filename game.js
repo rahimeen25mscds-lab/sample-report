@@ -45,8 +45,10 @@ const gameState = {
   streak: 0,
   timer: 0,
   elapsedTime: 0,
-  memorizeDuration: 8.0, // Seconds all landmarks remain clearly visible
+  memorizeDuration: 6.0, // Short observation period before landmarks fade
+  fadeDuration: 2.5,     // Gradual fade-out duration
   landmarkVisibility: 1, // 1 = fully visible, 0 = hidden (memory phase)
+  veilOpacity: 0,        // 0 = clear daylight ruins, 1 = dark memory mist overlay
   landmarksVisible: true,
   landmarks: [],
   targetSequence: [],
@@ -227,6 +229,7 @@ function resetGame() {
   gameState.streak = 0;
   gameState.timer = gameState.memorizeDuration;
   gameState.landmarkVisibility = 1;
+  gameState.veilOpacity = 0;
   gameState.landmarksVisible = true;
   gameState.playerSequence = [];
   gameState.marker.x = CANVAS_WIDTH / 2;
@@ -270,18 +273,27 @@ function update(dt) {
       if (gameState.phase === GAME_STATES.MEMORIZE) {
         gameState.timer = Math.max(0, gameState.timer - dt);
         gameState.landmarksVisible = true;
-        // Smooth fade-out during the final 1.2 seconds of memorize phase
-        gameState.landmarkVisibility = gameState.timer < 1.2 ? Math.max(0, gameState.timer / 1.2) : 1;
+        // Gradual fade-out over fadeDuration at the end of the observation period
+        if (gameState.timer < gameState.fadeDuration) {
+          const t = Math.max(0, gameState.timer / gameState.fadeDuration);
+          gameState.landmarkVisibility = t * t * (3 - 2 * t); // smoothstep ease
+          gameState.veilOpacity = 1 - gameState.landmarkVisibility;
+        } else {
+          gameState.landmarkVisibility = 1;
+          gameState.veilOpacity = 0;
+        }
 
         if (gameState.timer <= 0) {
           gameState.phase = GAME_STATES.PLAYING;
           gameState.landmarksVisible = false;
           gameState.landmarkVisibility = 0;
-          gameState.message = "Landmarks hidden! Recall where each landmark was located.";
+          gameState.veilOpacity = 1;
+          gameState.message = "Dark mist conceals the landmarks! Explore and recall them.";
         }
       } else {
-        // Smoothly stay faded out during PLAYING
+        // Keep mist veil active while environment remains fully playable
         gameState.landmarkVisibility = Math.max(0, gameState.landmarkVisibility - dt * 2.5);
+        gameState.veilOpacity = Math.min(1, gameState.veilOpacity + dt * 2.0);
       }
 
       if (input.mouse.justClicked && gameState.phase === GAME_STATES.PLAYING) {
@@ -405,6 +417,7 @@ function render() {
   drawBraziers();
   drawObstacles();
   drawLandmarkObjects();
+  drawVisibilityVeil();
   drawMarker();
   drawTrees();
   drawDustMotes();
@@ -891,6 +904,49 @@ function drawLandmarkObjects() {
 
     ctx.restore();
   }
+}
+
+function drawVisibilityVeil() {
+  if (gameState.phase === GAME_STATES.TITLE || gameState.veilOpacity <= 0.01) return;
+
+  const alpha = gameState.veilOpacity;
+  const m = gameState.marker;
+  const t = gameState.elapsedTime;
+
+  ctx.save();
+
+  // Atmospheric dark overlay over the ruins, with a soft lantern clearing around the player
+  const grad = ctx.createRadialGradient(m.x, m.y, 40, m.x, m.y, 260);
+  grad.addColorStop(0, `rgba(11, 17, 32, ${0.12 * alpha})`);
+  grad.addColorStop(0.55, `rgba(11, 17, 32, ${0.42 * alpha})`);
+  grad.addColorStop(1, `rgba(11, 17, 32, ${0.62 * alpha})`);
+  ctx.fillStyle = grad;
+  ctx.fillRect(
+    WORLD_BOUNDS.left,
+    WORLD_BOUNDS.top,
+    WORLD_BOUNDS.right - WORLD_BOUNDS.left,
+    WORLD_BOUNDS.bottom - WORLD_BOUNDS.top
+  );
+
+  // Swirling dark mist clouds concealing each hidden landmark position
+  for (let i = 0; i < ENVIRONMENT.landmarks.length; i++) {
+    const lm = ENVIRONMENT.landmarks[i];
+    const driftX = Math.sin(t * 0.9 + i * 1.7) * 6;
+    const driftY = Math.cos(t * 0.7 + i * 2.1) * 4;
+    const r = lm.r + 22;
+
+    const mist = ctx.createRadialGradient(lm.x + driftX, lm.y + driftY, 6, lm.x + driftX, lm.y + driftY, r);
+    mist.addColorStop(0, `rgba(15, 23, 42, ${0.88 * alpha})`);
+    mist.addColorStop(0.65, `rgba(30, 41, 59, ${0.58 * alpha})`);
+    mist.addColorStop(1, "rgba(30, 41, 59, 0)");
+
+    ctx.fillStyle = mist;
+    ctx.beginPath();
+    ctx.arc(lm.x + driftX, lm.y + driftY, r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  ctx.restore();
 }
 
 function drawLandmarkLabels() {
