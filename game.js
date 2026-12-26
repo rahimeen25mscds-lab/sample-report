@@ -47,7 +47,9 @@ const gameState = {
   timer: 0,
   elapsedTime: 0,
   memorizeDuration: 6.0, // Short observation period before landmarks fade
+  playDuration: 45.0,    // Time limit for the two-step recall objective
   fadeDuration: 2.5,     // Gradual fade-out duration
+  playTimer: 45.0,       // Remaining seconds during PLAYING
   landmarkVisibility: 1, // 1 = fully visible, 0 = hidden (memory phase)
   veilOpacity: 0,        // 0 = clear daylight ruins, 1 = dark memory mist overlay
   landmarksVisible: true,
@@ -304,10 +306,12 @@ function checkLandmarkSelection(sourceX, sourceY, reachBonus = 48) {
   if (closest.id === target.id) {
     gameState.foundLandmarks.push(closest.id);
     gameState.streak += 1;
-    const points = 100 + (gameState.streak - 1) * 25;
+    const basePoints = 100 + (gameState.streak - 1) * 25;
+    const timeBonus = Math.round(gameState.playTimer * 2);
+    const points = basePoints + timeBonus;
     gameState.score += points;
     gameState.currentTargetIndex += 1;
-    showFeedback(`Correct! Found ${closest.name} (+${points})`, "#4ade80", 1.8);
+    showFeedback(`Correct! ${closest.name} (+${basePoints} +${timeBonus} time bonus)`, "#4ade80", 2.0);
     spawnSelectionEffect(closest.x, closest.y, "#4ade80");
 
     if (gameState.currentTargetIndex >= gameState.targetSequence.length) {
@@ -337,6 +341,7 @@ function resetGame() {
   gameState.lives = 3;
   gameState.streak = 0;
   gameState.timer = gameState.memorizeDuration;
+  gameState.playTimer = gameState.playDuration;
   gameState.landmarkVisibility = 1;
   gameState.veilOpacity = 0;
   gameState.landmarksVisible = true;
@@ -409,6 +414,12 @@ function update(dt) {
         // Keep mist veil active while environment remains fully playable
         gameState.landmarkVisibility = Math.max(0, gameState.landmarkVisibility - dt * 2.5);
         gameState.veilOpacity = Math.min(1, gameState.veilOpacity + dt * 2.0);
+        gameState.playTimer = Math.max(0, gameState.playTimer - dt);
+
+        if (gameState.playTimer <= 0 && gameState.phase === GAME_STATES.PLAYING) {
+          gameState.phase = GAME_STATES.GAME_OVER;
+          gameState.message = "Time expired! Try navigating faster next round.";
+        }
       }
 
       if (gameState.feedback.timer > 0) {
@@ -1290,55 +1301,70 @@ function drawTitleScreen() {
 
 function drawHUD() {
   ctx.save();
-  ctx.fillStyle = "#e2e8f0";
-  ctx.font = "600 16px system-ui, sans-serif";
+
+  // Top translucent HUD bar
+  ctx.fillStyle = "rgba(15, 23, 42, 0.82)";
+  ctx.fillRect(0, 0, CANVAS_WIDTH, 52);
+  ctx.strokeStyle = "rgba(148, 163, 184, 0.25)";
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(0, 52);
+  ctx.lineTo(CANVAS_WIDTH, 52);
+  ctx.stroke();
+
+  // Left stats: Score, Completed landmarks, Remaining attempts
   ctx.textAlign = "left";
-  ctx.fillText(`Score: ${gameState.score}`, 24, 34);
-  ctx.fillText(`Level: ${gameState.level}`, 150, 34);
-  ctx.fillText(`Lives: ${gameState.lives}`, 260, 34);
+  ctx.font = "600 15px system-ui, sans-serif";
+  ctx.fillStyle = "#f8fafc";
+  ctx.fillText(`Score: ${gameState.score}`, 20, 31);
 
-  ctx.textAlign = "right";
   ctx.fillStyle = "#38bdf8";
-  ctx.fillText(`State: ${gameState.phase.toUpperCase()}`, CANVAS_WIDTH - 24, 34);
+  ctx.fillText(
+    `Landmarks: ${gameState.foundLandmarks.length}/${gameState.targetSequence.length}`,
+    132,
+    31
+  );
 
-  // Visibility countdown bar during MEMORIZE phase
+  ctx.fillStyle = gameState.lives > 1 ? "#fb7185" : "#ef4444";
+  ctx.fillText(`Attempts: ${"♥".repeat(Math.max(0, gameState.lives))}${"♡".repeat(Math.max(0, 3 - gameState.lives))}`, 275, 31);
+
+  // Right: Countdown timer
+  ctx.textAlign = "right";
+  const activeTime = gameState.phase === GAME_STATES.MEMORIZE ? gameState.timer : gameState.playTimer;
+  const timerLabel = gameState.phase === GAME_STATES.MEMORIZE ? "Memorize" : "Time";
+  ctx.fillStyle = activeTime < 10 && gameState.phase === GAME_STATES.PLAYING ? "#f97316" : "#e2e8f0";
+  ctx.font = "600 15px system-ui, sans-serif";
+  ctx.fillText(`${timerLabel}: ${activeTime.toFixed(1)}s`, CANVAS_WIDTH - 20, 31);
+
+  // Center: Current objective banner / memorize progress bar
   if (gameState.phase === GAME_STATES.MEMORIZE) {
     const barW = 240;
-    const barH = 12;
+    const barH = 10;
     const bx = CANVAS_WIDTH / 2 - barW / 2;
-    const by = 18;
+    const by = 14;
     const ratio = Math.max(0, gameState.timer / gameState.memorizeDuration);
 
-    ctx.fillStyle = "rgba(15, 23, 42, 0.78)";
+    ctx.fillStyle = "rgba(30, 41, 59, 0.9)";
     ctx.fillRect(bx, by, barW, barH);
     ctx.fillStyle = ratio > 0.35 ? "#38bdf8" : "#f97316";
     ctx.fillRect(bx, by, barW * ratio, barH);
     ctx.strokeStyle = "rgba(226, 232, 240, 0.45)";
-    ctx.lineWidth = 1;
     ctx.strokeRect(bx, by, barW, barH);
 
     ctx.textAlign = "center";
-    ctx.fillStyle = "#f8fafc";
+    ctx.fillStyle = "#fde047";
     ctx.font = "600 12px system-ui, sans-serif";
-    ctx.fillText(`Memorize: ${gameState.timer.toFixed(1)}s`, CANVAS_WIDTH / 2, by + 26);
-  }
-
-  // Target progress banner during PLAYING
-  if (gameState.phase === GAME_STATES.PLAYING) {
+    ctx.fillText("Objective: Memorize sequence 1 → 2", CANVAS_WIDTH / 2, 41);
+  } else if (gameState.phase === GAME_STATES.PLAYING) {
     const target = getCurrentTargetLandmark();
     if (target) {
       ctx.textAlign = "center";
-      ctx.fillStyle = "rgba(15, 23, 42, 0.8)";
-      ctx.fillRect(CANVAS_WIDTH / 2 - 175, 14, 350, 30);
-      ctx.strokeStyle = target.color;
-      ctx.lineWidth = 1.5;
-      ctx.strokeRect(CANVAS_WIDTH / 2 - 175, 14, 350, 30);
-      ctx.fillStyle = "#f8fafc";
+      ctx.fillStyle = "#fde047";
       ctx.font = "600 14px system-ui, sans-serif";
       ctx.fillText(
-        `Find: ${target.name} (${gameState.foundLandmarks.length}/${gameState.targetSequence.length})`,
-        CANVAS_WIDTH / 2,
-        34
+        `Step ${gameState.currentTargetIndex + 1}/2: Find ${target.name}`,
+        CANVAS_WIDTH / 2 + 45,
+        31
       );
     }
   }
@@ -1348,14 +1374,14 @@ function drawHUD() {
     ctx.textAlign = "center";
     ctx.font = "700 16px system-ui, sans-serif";
     ctx.fillStyle = gameState.feedback.color;
-    ctx.fillText(gameState.feedback.text, CANVAS_WIDTH / 2, 70);
+    ctx.fillText(gameState.feedback.text, CANVAS_WIDTH / 2, 74);
   }
 
   if (gameState.message) {
     ctx.textAlign = "center";
     ctx.fillStyle = "#cbd5e1";
-    ctx.font = "500 16px system-ui, sans-serif";
-    ctx.fillText(gameState.message, CANVAS_WIDTH / 2, CANVAS_HEIGHT - 24);
+    ctx.font = "500 15px system-ui, sans-serif";
+    ctx.fillText(gameState.message, CANVAS_WIDTH / 2, CANVAS_HEIGHT - 22);
   }
   ctx.restore();
 }
